@@ -152,6 +152,7 @@ public class FlutterPDFView implements PlatformView, MethodCallHandler {
                     .enableAnnotationRendering(true)
                     .scrollHandle(getBoolean(params, "showScrollIndicators") ? new DefaultScrollHandle(context) : null)
                     .linkHandler(linkHandler)
+                    .spacing(10)
                     .enableAntialiasing(getBoolean(params, "enableAntialiasing"))
                     .enableDoubletap(true)
                     .defaultPage(getInt(params, "defaultPage"))

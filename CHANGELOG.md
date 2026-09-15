@@ -1,3 +1,8 @@
+## 1.4.5+1
+
+- Android: restore 10dp page spacing (`Configurator.spacing(10)`), ported from
+  [`7cacf1d`](https://github.com/endigo/flutter_pdfview/commit/7cacf1d45d064fd4589b0a7c70d1d5332a8965cd) (kcfx/v1.2.5+3).
+
 ## 1.4.5
 
 Stable release of the `1.4.5-beta.1` → `1.4.5-beta.5` line; no code changes since `1.4.5-beta.5`.
