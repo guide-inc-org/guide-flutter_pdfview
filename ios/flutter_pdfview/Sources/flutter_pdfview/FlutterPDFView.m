@@ -92,6 +92,9 @@
 
 @end
 
+@interface FLTPDFView () <UIGestureRecognizerDelegate>
+@end
+
 @implementation FLTPDFView {
     FLTPDFViewController* _controller;
     PDFView* _pdfView;
@@ -102,6 +105,7 @@
     BOOL _autoSpacing;
     PDFPage* _defaultPage;
     BOOL _defaultPageSet;
+    BOOL _userMoved;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -165,6 +169,17 @@
         tapGestureRecognizer.numberOfTouchesRequired = 1;
         [_pdfView addGestureRecognizer:tapGestureRecognizer];
 
+        // The user's own drag, page flip or zoom ends the re-placing of the default page in layoutSubviews. These recognizers sit on
+        // the PDFView itself and run beside PDFKit's, because the scroll view that moves is not always a direct subview of the
+        // PDFView (pageFling uses a page view controller's; fork review, 2026-12-16)
+        UIPanGestureRecognizer *panRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onUserMove:)];
+        UIPinchGestureRecognizer *pinchRecognizer = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(onUserMove:)];
+        for (UIGestureRecognizer *recognizer in @[panRecognizer, pinchRecognizer]) {
+            recognizer.cancelsTouchesInView = NO;
+            recognizer.delegate = self;
+            [_pdfView addGestureRecognizer:recognizer];
+        }
+
         NSUInteger pageCount = [document pageCount];
 
         if (pageCount <= defaultPage) {
@@ -201,16 +216,31 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    _pdfView.frame = self.frame;
+    BOOL sizeChanged = !CGSizeEqualToSize(_pdfView.frame.size, self.bounds.size);
+    _pdfView.frame = self.bounds;
     _pdfView.minScaleFactor = _pdfView.scaleFactorForSizeToFit;
     _pdfView.maxScaleFactor = 4.0;
     if (_autoSpacing) {
         _pdfView.scaleFactor = _pdfView.scaleFactorForSizeToFit;
     }
-    
-    if (!_defaultPageSet && _defaultPage != nil) {
+
+    // PDFKit keeps the content offset when the scale changes: when the view's size changed again after the first layout (the
+    // platform view laid out more than once, as on a foldable), the first page stayed partly scrolled by a different amount
+    // each time. Until the user moves the document, go to the default page again after each size change
+    if (_defaultPage != nil && (!_defaultPageSet || (sizeChanged && !_userMoved))) {
         [_pdfView goToPage: _defaultPage];
         _defaultPageSet = true;
+    }
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    return YES;
+}
+
+- (void)onUserMove:(UIGestureRecognizer*)recognizer {
+    if (recognizer.state == UIGestureRecognizerStateBegan) {
+        _userMoved = YES;
     }
 }
 
@@ -232,8 +262,14 @@
 - (void)setPage:(FlutterMethodCall*)call result:(FlutterResult)result {
     NSDictionary<NSString*, NSNumber*>* arguments = [call arguments];
     NSNumber* page = arguments[@"page"];
-    
-    [_pdfView goToPage: [_pdfView.document pageAtIndex: page.unsignedLongValue ]];
+    PDFPage* target = [_pdfView.document pageAtIndex: page.unsignedLongValue];
+    // The app's own jump is not a user move: it becomes the page layoutSubviews re-places after a size change. The app calls
+    // setPage(0) right after the view is created on iOS (kcmsr-member-site-native pdf_viewer_screen.dart onViewCreated, KCMSR-4070),
+    // so ending the re-placing here turned it off before the first fold (local run iphoneduo_ios27 trial_26, 2026-12-16)
+    if (target != nil) {
+        _defaultPage = target;
+    }
+    [_pdfView goToPage: target];
     result([NSNumber numberWithBool: YES]);
 }
 
@@ -266,6 +302,7 @@
 
 - (void) onDoubleTap: (UITapGestureRecognizer *)recognizer {
     if (recognizer.state == UIGestureRecognizerStateEnded) {
+        _userMoved = YES;
         if ([_pdfView scaleFactor] == _pdfView.scaleFactorForSizeToFit) {
             CGPoint point = [recognizer locationInView:_pdfView];
             PDFPage* page = [_pdfView pageForPoint:point nearest:YES];
