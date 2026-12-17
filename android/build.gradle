@@ -34,9 +34,15 @@ android {
     }
 
     if (project.android.hasProperty("namespace")) { namespace 'io.endigo.plugins.pdfviewflutter' }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
     implementation 'io.github.oothp:android-pdf-viewer:3.2.0-beta06'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:5.23.0'
 }
 
