@@ -103,6 +103,7 @@
     BOOL _autoSpacing;
     PDFPage* _defaultPage;
     BOOL _defaultPageSet;
+    CGSize _layoutSize;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -201,17 +202,44 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    // Keep the line at the top of the view when the size or the scale changes: the scale follows the new width but the
+    // scroll offset stayed in points of the old scale, so the text moved by a few lines on each fold/unfold.
+    BOOL laidOut = !CGSizeEqualToSize(_layoutSize, CGSizeZero);
+    PDFDestination* top = laidOut ? [self topDestination] : nil;
+    BOOL changed = !CGSizeEqualToSize(_layoutSize, self.frame.size);
+    _layoutSize = self.frame.size;
     _pdfView.frame = self.frame;
+    if (changed && top != nil) {
+        // Lay the PDF view out at the new size first, or its fit scale is not the new one yet and PDFView changes the
+        // scale again by itself later, which moved the text.
+        [_pdfView layoutIfNeeded];
+    }
     _pdfView.minScaleFactor = _pdfView.scaleFactorForSizeToFit;
     _pdfView.maxScaleFactor = 4.0;
-    if (_autoSpacing) {
+    if (_autoSpacing && _pdfView.scaleFactor != _pdfView.scaleFactorForSizeToFit) {
         _pdfView.scaleFactor = _pdfView.scaleFactorForSizeToFit;
+        changed = YES;
     }
     
     if (!_defaultPageSet && _defaultPage != nil) {
         [_pdfView goToPage: _defaultPage];
         _defaultPageSet = true;
+    } else if (changed && top != nil) {
+        [_pdfView layoutIfNeeded];
+        [_pdfView goToDestination: top];
     }
+}
+
+- (PDFDestination*)topDestination {
+    if (_pdfView.document == nil) {
+        return nil;
+    }
+    CGPoint point = CGPointMake(CGRectGetMidX(_pdfView.bounds), 0);
+    PDFPage* page = [_pdfView pageForPoint: point nearest: YES];
+    if (page == nil) {
+        return nil;
+    }
+    return [[PDFDestination alloc] initWithPage: page atPoint: [_pdfView convertPoint: point toPage: page]];
 }
 
 - (UIView*)view {
